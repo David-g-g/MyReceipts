@@ -1,0 +1,9 @@
+{
+  "name": "receipts",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix web run build && npm --prefix infra run build",
+    "deploy": "npm --prefix web run build && cd infra && npx cdk deploy --profile aws-admin",
+    "extract": "npm --prefix infra run extract --"
+  }
+}

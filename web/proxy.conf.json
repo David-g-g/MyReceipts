@@ -1,0 +1,4 @@
+{
+  "/api": { "target": "https://d39t0q1lyecf6m.cloudfront.net", "secure": true, "changeOrigin": true },
+  "/config.json": { "target": "https://d39t0q1lyecf6m.cloudfront.net", "secure": true, "changeOrigin": true }
+}
