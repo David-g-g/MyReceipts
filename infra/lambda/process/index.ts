@@ -47,17 +47,25 @@ async function processReceipt(id: string) {
 
     const store = x.store ?? 'Unknown shop';
     const lines = await linkProducts(store, x.lines, true);
-    const problems = checkReceipt({ ...x, lines });
+    // A receipt without a readable date is dated when it was uploaded, not when it is read, so
+    // reading it again later does not move it
+    const dated = !!x.purchasedAt && !Number.isNaN(Date.parse(x.purchasedAt));
+    const purchasedAt = dated ? x.purchasedAt! : londonTime(receipt.createdAt);
+    const problems = checkReceipt({ ...x, purchasedAt, lines });
     // Claude's notes are shown but never decide the status: it notes something on most
     // receipts (where it found the transaction id, a faint digit it confirmed), and a receipt
     // that adds up should not wait for a look because of that
-    const issues = x.notes ? [...problems, `Claude noted: ${x.notes}`] : problems;
+    const issues = [
+      ...problems,
+      ...(dated ? [] : ['No date could be read, so it is dated when it was uploaded.']),
+      ...(x.notes ? [`Claude noted: ${x.notes}`] : []),
+    ];
 
     const read: Receipt = {
       ...receipt,
       store,
       branch: x.branch,
-      purchasedAt: x.purchasedAt ?? undefined,
+      purchasedAt,
       currency: x.currency ?? 'GBP',
       total: x.total ?? undefined,
       itemCount: x.itemCount,
@@ -91,4 +99,9 @@ function findDuplicate(r: Receipt, all: Receipt[]): Receipt | undefined {
     ((!!r.transactionId && o.transactionId === r.transactionId) ||
       (!!r.purchasedAt && minute(o.purchasedAt) === minute(r.purchasedAt) && o.total === r.total)),
   );
+}
+
+// Receipt times are the shop's local time with no zone, so the fallback has to be too
+function londonTime(iso: string) {
+  return new Date(iso).toLocaleString('sv-SE', { timeZone: 'Europe/London' }).replace(' ', 'T');
 }

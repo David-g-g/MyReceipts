@@ -255,7 +255,7 @@ export class ReceiptDetail {
     this.form = {
       store: r.store ?? '',
       branch: r.branch ?? '',
-      purchasedAt: (r.purchasedAt ?? new Date().toISOString()).slice(0, 19),
+      purchasedAt: (r.purchasedAt ?? new Date().toLocaleString('sv-SE').replace(' ', 'T')).slice(0, 19),
       total: r.total ?? 0,
       itemCount: r.itemCount ?? null,
       lines: r.lines.map((l) => {
