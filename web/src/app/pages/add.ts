@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { money } from '../format';
 import { Icon } from '../icon';
 import { StatusChip } from '../status-chip';
-import { UploadService, type Upload } from '../upload.service';
+import { UploadService, isPdf, type Upload } from '../upload.service';
 
 @Component({
   selector: 'app-add',
@@ -14,17 +14,17 @@ import { UploadService, type Upload } from '../upload.service';
 
       <label class="drop card" [class.over]="over()"
              (dragover)="$event.preventDefault(); over.set(true)" (dragleave)="over.set(false)" (drop)="drop($event)">
-        <input type="file" accept="image/*,.heic,.heif" multiple (change)="pick($event)" />
+        <input type="file" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple (change)="pick($event)" />
         <app-icon name="camera" [size]="34" />
-        <strong>Take a photo or choose some</strong>
-        <span class="muted small">Or drop them here. One receipt per photo, flat and in good light; iPhone photos are fine as they are.</span>
+        <strong>Take a photo or choose some photos or PDFs</strong>
+        <span class="muted small">Or drop them here. One receipt per photo or PDF; photos flat and in good light. iPhone photos are fine as they are.</span>
       </label>
 
       @if (uploads.uploads().length) {
         <div class="card queue">
           @for (u of uploads.uploads(); track u.key) {
             <div class="row">
-              <div class="thumb">@if (u.thumb) { <img [src]="u.thumb" alt="" /> }</div>
+              <div class="thumb">@if (u.thumb) { <img [src]="u.thumb" alt="" /> } @else if (u.pdf) { <span class="pdf">PDF</span> }</div>
               <div class="grow">
                 <div class="ellipsis">
                   @if (u.receipt?.store) { <strong>{{ u.receipt!.store }}</strong> <span class="num">{{ money(u.receipt!.total) }}</span> }
@@ -63,6 +63,7 @@ import { UploadService, type Upload } from '../upload.service';
     .row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
     .thumb { width: 44px; height: 56px; border-radius: 6px; overflow: hidden; background: var(--surface-2); flex: none; }
     .thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .thumb .pdf { display: grid; place-items: center; height: 100%; font-size: 11px; font-weight: 650; color: var(--text-2); }
     .spin { color: var(--accent); }
     .foot { display: flex; justify-content: flex-end; padding: 8px 0; }
   `,
@@ -81,19 +82,19 @@ export class Add {
   drop(e: DragEvent) {
     e.preventDefault();
     this.over.set(false);
-    const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/') || /\.hei[cf]$/i.test(f.name));
+    const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/') || /\.hei[cf]$/i.test(f.name) || isPdf(f));
     if (files.length) this.uploads.add(files);
   }
 
   describe(u: Upload) {
     switch (u.step) {
-      case 'preparing': return 'Preparing the photo';
+      case 'preparing': return u.pdf ? 'Preparing' : 'Preparing the photo';
       case 'uploading': return 'Uploading';
       case 'reading': return 'Reading the receipt…';
       case 'error': return u.error ?? 'Something went wrong';
       case 'done':
-        if (u.alreadyHave) return 'This photo was added before';
-        if (u.status === 'duplicate') return 'The same receipt is already here, from another photo';
+        if (u.alreadyHave) return u.pdf ? 'This PDF was added before' : 'This photo was added before';
+        if (u.status === 'duplicate') return 'The same receipt is already here, from another file';
         if (u.status === 'failed') return u.error ?? 'Could not be read';
         if (u.status === 'review') return u.receipt?.issues[0] ?? 'Something does not add up';
         return `${u.receipt?.lines.filter((l) => l.kind === 'item').length ?? 0} lines read`;

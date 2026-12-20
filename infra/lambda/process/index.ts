@@ -1,4 +1,4 @@
-// Reads a receipt photo once it lands in S3 (images/<id>.jpg), or again when the API asks
+// Reads a receipt once it lands in S3 (images/<id>.jpg, or .pdf), or again when the API asks
 // ({ receiptId }). Claude transcribes it; the receipt is then checked against itself and against
 // the receipts already stored, and its lines are linked to products.
 import Anthropic from '@anthropic-ai/sdk';
@@ -25,7 +25,7 @@ async function anthropic() {
 export async function handler(event: S3Event | { receiptId: string }) {
   const ids = 'receiptId' in event
     ? [event.receiptId]
-    : event.Records.map((r) => decodeURIComponent(r.s3.object.key.replace(/\+/g, ' ')).match(/^images\/([^/]+)\.jpg$/)?.[1]).filter((id): id is string => !!id);
+    : event.Records.map((r) => decodeURIComponent(r.s3.object.key.replace(/\+/g, ' ')).match(/^images\/([^/]+)\.(?:jpg|pdf)$/)?.[1]).filter((id): id is string => !!id);
   for (const id of ids) await processReceipt(id);
 }
 
@@ -38,7 +38,7 @@ async function processReceipt(id: string) {
     const object = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: receipt.imageKey }));
     const data = Buffer.from(await object.Body!.transformToByteArray()).toString('base64');
     const products = await listProducts();
-    const x = await extractReceipt(await anthropic(), { data, mediaType: 'image/jpeg' }, products);
+    const x = await extractReceipt(await anthropic(), { data, mediaType: receipt.imageKey.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg' }, products);
 
     if (!x.isReceipt) {
       await putReceipt({ ...receipt, status: 'failed', error: 'This photo does not look like a receipt.', lines: [], issues: [] });
@@ -65,6 +65,7 @@ async function processReceipt(id: string) {
       ...receipt,
       store,
       branch: x.branch,
+      via: x.via,
       purchasedAt,
       currency: x.currency ?? 'GBP',
       total: x.total ?? undefined,

@@ -1,5 +1,6 @@
 import { Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { DomSanitizer } from '@angular/platform-browser';
 import { Router, RouterLink } from '@angular/router';
 import { DataService, type LineEdit, type ReceiptEdit } from '../data.service';
 import { day, dayTime, money } from '../format';
@@ -32,9 +33,14 @@ import { StatusChip } from '../status-chip';
       } @else if (receipt(); as r) {
         <div class="layout">
           <div class="photo card">
-            <a [href]="r.imageUrl" target="_blank" rel="noopener" title="Open full size">
-              <img [src]="r.imageUrl" alt="Photo of the receipt" />
-            </a>
+            @if (pdfUrl(); as url) {
+              <iframe [src]="url" title="The receipt PDF"></iframe>
+              <a class="btn ghost open" [href]="r.imageUrl" target="_blank" rel="noopener">Open the PDF</a>
+            } @else {
+              <a [href]="r.imageUrl" target="_blank" rel="noopener" title="Open full size">
+                <img [src]="r.imageUrl" alt="Photo of the receipt" />
+              </a>
+            }
           </div>
 
           <div class="body">
@@ -42,7 +48,7 @@ import { StatusChip } from '../status-chip';
               <div class="title-row">
                 <div>
                   <h1>{{ r.store || 'Receipt' }}</h1>
-                  <div class="muted">{{ r.branch }}@if (r.branch && r.purchasedAt) { · }{{ dayTime(r.purchasedAt) }}</div>
+                  <div class="muted">{{ r.branch }}@if (r.via) { via {{ r.via }} }@if ((r.branch || r.via) && r.purchasedAt) { · }{{ dayTime(r.purchasedAt) }}</div>
                 </div>
                 <app-status-chip [status]="r.status" />
               </div>
@@ -82,6 +88,7 @@ import { StatusChip } from '../status-chip';
                 <div class="fields">
                   <label>Shop <input class="input" [(ngModel)]="form.store" /></label>
                   <label>Branch <input class="input" [(ngModel)]="form.branch" /></label>
+                  <label>Bought through <input class="input" placeholder="In the shop" [(ngModel)]="form.via" /></label>
                   <label>Date and time <input class="input" type="datetime-local" step="1" [(ngModel)]="form.purchasedAt" /></label>
                   <label>Total <input class="input num" type="number" step="0.01" [(ngModel)]="form.total" /></label>
                   <label>Printed item count <input class="input num" type="number" [(ngModel)]="form.itemCount" /></label>
@@ -166,6 +173,8 @@ import { StatusChip } from '../status-chip';
     .layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: start; }
     .photo { padding: 8px; position: sticky; top: 76px; }
     .photo img { display: block; width: 100%; max-height: calc(100dvh - 120px); object-fit: contain; border-radius: 8px; background: var(--surface-2); }
+    .photo iframe { display: block; width: 100%; height: calc(100dvh - 170px); border: 0; border-radius: 8px; background: var(--surface-2); }
+    .photo .open { width: 100%; margin-top: 8px; justify-content: center; }
     .body { display: grid; gap: 12px; }
     .title-row { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
     .total { font-size: 2rem; font-weight: 650; margin-top: 8px; }
@@ -196,6 +205,7 @@ import { StatusChip } from '../status-chip';
       .layout { grid-template-columns: 1fr; }
       .photo { position: static; }
       .photo img { max-height: 60dvh; }
+      .photo iframe { height: 60dvh; }
     }
     @media (max-width: 559px) {
       .fields { grid-template-columns: 1fr; }
@@ -216,6 +226,12 @@ export class ReceiptDetail {
   protected readonly dayTime = dayTime;
 
   readonly receipt = signal<ReceiptWithImage | null>(null);
+  private sanitizer = inject(DomSanitizer);
+  /** A PDF is shown in the browser's own viewer; the link is for phones, which show only its first page */
+  readonly pdfUrl = computed(() => {
+    const r = this.receipt();
+    return r?.imageKey.endsWith('.pdf') ? this.sanitizer.bypassSecurityTrustResourceUrl(r.imageUrl) : null;
+  });
   readonly notFound = signal(false);
   readonly editing = signal(false);
   readonly busy = signal(false);
@@ -255,6 +271,7 @@ export class ReceiptDetail {
     this.form = {
       store: r.store ?? '',
       branch: r.branch ?? '',
+      via: r.via ?? '',
       purchasedAt: (r.purchasedAt ?? new Date().toLocaleString('sv-SE').replace(' ', 'T')).slice(0, 19),
       total: r.total ?? 0,
       itemCount: r.itemCount ?? null,

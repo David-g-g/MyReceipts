@@ -10,6 +10,7 @@ export interface Upload {
   step: UploadStep;
   thumb?: string;
   receiptId?: string;
+  pdf?: boolean;
   /** Once read */
   status?: ReceiptStatus;
   receipt?: Receipt;
@@ -21,6 +22,8 @@ export interface Upload {
 /** Longest side of the photo sent. Enough for small thermal print; Claude scales down anything larger */
 const MAX_SIDE = 2400;
 const POLL_MS = 3000;
+/** Claude takes requests up to 32 MB, and base64 makes a file a third bigger */
+const MAX_PDF_BYTES = 20 * 1024 * 1024;
 const CONCURRENT = 2;
 
 /**
@@ -37,7 +40,7 @@ export class UploadService {
 
   add(files: File[]) {
     for (const file of files) {
-      const upload: Upload = { key: this.next++, name: file.name, step: 'preparing' };
+      const upload: Upload = { key: this.next++, name: file.name, step: 'preparing', pdf: isPdf(file) };
       this.uploads.update((list) => [upload, ...list]);
       this.waiting.push({ upload, file });
     }
@@ -62,11 +65,14 @@ export class UploadService {
   }
 
   private async run(upload: Upload, file: File) {
+    const pdf = !!upload.pdf;
+    if (pdf && file.size > MAX_PDF_BYTES) throw new Error('This PDF is over 20 MB, too big to read');
     const sha256 = await hash(file);
-    const jpeg = await toJpeg(file);
-    this.set(upload, { thumb: URL.createObjectURL(jpeg), step: 'uploading' });
+    // A PDF is sent as it is: its text is what makes it easy to read
+    const body = pdf ? file : await toJpeg(file);
+    this.set(upload, pdf ? { step: 'uploading' } : { thumb: URL.createObjectURL(body), step: 'uploading' });
 
-    const created = await this.data.createUpload(sha256);
+    const created = await this.data.createUpload(sha256, pdf ? 'pdf' : 'jpeg');
     if ('duplicateOf' in created) {
       const id = created.duplicateOf;
       this.set(upload, { step: 'done', alreadyHave: true, receiptId: id, receipt: this.data.receipts().find((r) => r.id === id) });
@@ -75,7 +81,7 @@ export class UploadService {
     const { id, uploadUrl } = created;
     this.set(upload, { receiptId: id });
 
-    const put = await fetch(uploadUrl, { method: 'PUT', body: jpeg, headers: { 'Content-Type': 'image/jpeg' } });
+    const put = await fetch(uploadUrl, { method: 'PUT', body, headers: { 'Content-Type': pdf ? 'application/pdf' : 'image/jpeg' } });
     if (!put.ok) throw new Error(`Upload failed (${put.status})`);
     this.set(upload, { step: 'reading' });
 
@@ -105,6 +111,7 @@ async function hash(file: File) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+export const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 const isHeic = (file: File) => /image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
 
 /**

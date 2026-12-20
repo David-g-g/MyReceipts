@@ -23,6 +23,7 @@ const ExtractionSchema = z.object({
   isReceipt: z.boolean(),
   store: z.string().nullable().describe('The chain, in its usual spelling: Waitrose, Tesco, Sainsbury\'s, Lidl, M&S'),
   branch: z.string().nullable(),
+  via: z.string().nullable().describe('The delivery app the order went through when it is not the shop itself (Uber Eats, Deliveroo, Just Eat); null for a till receipt or the shop\'s own online order'),
   purchasedAt: z.string().nullable().describe('Local date and time printed on the receipt, ISO 8601 without zone'),
   currency: z.string().nullable().describe('ISO 4217 code'),
   transactionId: z.string().nullable().describe('The till transaction reference that identifies this sale, when printed'),
@@ -35,7 +36,7 @@ const ExtractionSchema = z.object({
 export type Extraction = z.infer<typeof ExtractionSchema>;
 export type ExtractedLine = z.infer<typeof LineSchema>;
 
-const SYSTEM = `You read photos of grocery receipts and transcribe them into structured data for a personal spending tracker.
+const SYSTEM = `You read grocery receipts, as photos or as PDFs (e-receipts, online order confirmations), and transcribe them into structured data for a personal spending tracker.
 
 Transcribe every purchased line, in printed order, including discounts, multi-buy savings and bag charges. Leave out payment, card, change, VAT summary and loyalty-points lines: they are not purchases.
 
@@ -45,21 +46,30 @@ How receipts are usually printed:
 - Weighed goods ("0.452 kg @ £2.50/kg") are one line: weightKg 0.452, unitPrice 2.50, amount as printed.
 - A saving, offer or voucher printed under an item is its own line with kind "discount" and a negative amount.
 - Dates are day first in the UK: 08/12/2026 is 8 December 2026.
+- An online order is a receipt too. Transcribe what was charged: a substitute at the price charged for it, with only its own name as the text, nothing for an item that was unavailable, and delivery, service or bag charges as kind "other". Its date is the delivery date if there is one, otherwise the order date. Its total is the amount charged. When a delivery app sold it, the shop is the one it came from ("Waitrose", branch "Winchmore Hill") and the app goes in via; the app's fees are kind "other" and an order-wide promotion is a discount.
 
 Check your reading before answering: the line amounts must add up to the total, and item quantities to the printed item count. If they do not, look again at the digits that are hard to read (0, 6, 8 and 9 are easy to confuse on thermal paper). If they still do not add up, give your best reading and say in notes what you could not resolve. Never invent a line to make the sums agree.
 
 Product names: expand the till abbreviations into the name a shopper would recognise, keeping the brand and the range. WR is Waitrose, WR ESS is Essential Waitrose, OEP is Old El Paso, TIC is The Ice Co. "WR PLADY APPLES 4S" is "Waitrose Pink Lady Apples". When a known product below is the same product, use its name exactly as written, so prices can be compared over time. Do not put the pack size in the name; put it in size.
 
-If the photo is not a receipt, set isReceipt to false and leave the rest empty.`;
+If the file is not a receipt, set isReceipt to false and leave the rest empty.`;
 
 export async function extractReceipt(
   client: Anthropic,
-  image: { data: string; mediaType: 'image/jpeg' | 'image/png' | 'image/webp' },
+  file: { data: string; mediaType: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf' },
   knownProducts: Pick<Product, 'name' | 'category'>[],
 ): Promise<Extraction> {
   const known = knownProducts.length
     ? `Known products:\n${knownProducts.map((p) => `- ${p.name} (${p.category})`).join('\n')}`
     : 'There are no known products yet.';
+
+  // Claude reads a PDF's text and sees each page, so an e-receipt is read as reliably as a
+  // clear photo, and a scanned PDF as well as the photo inside it
+  const { data, mediaType } = file;
+  const source =
+    mediaType === 'application/pdf'
+      ? { type: 'document' as const, source: { type: 'base64' as const, media_type: mediaType, data } }
+      : { type: 'image' as const, source: { type: 'base64' as const, media_type: mediaType, data } };
 
   const response = await client.beta.messages.parse({
     model: MODEL,
@@ -74,7 +84,7 @@ export async function extractReceipt(
       {
         role: 'user',
         content: [
-          { type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } },
+          source,
           { type: 'text', text: `${known}\n\nTranscribe this receipt.` },
         ],
       },

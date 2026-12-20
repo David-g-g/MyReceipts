@@ -79,18 +79,20 @@ async function createUpload(b: any) {
   const existing = await getHash(sha256);
   if (existing && (await getReceipt(existing))) return json(409, { duplicateOf: existing });
 
+  // A photo arrives as the JPEG the browser made of it; a PDF as it is
+  const pdf = b.type === 'pdf';
   const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const receipt: Receipt = {
     id,
     status: 'uploading',
     createdAt: new Date().toISOString(),
-    imageKey: `images/${id}.jpg`,
+    imageKey: `images/${id}.${pdf ? 'pdf' : 'jpg'}`,
     sha256,
     lines: [],
     issues: [],
   };
   await putReceipt(receipt);
-  const uploadUrl = await getSignedUrl(s3, new PutObjectCommand({ Bucket: BUCKET, Key: receipt.imageKey, ContentType: 'image/jpeg' }), { expiresIn: 900 });
+  const uploadUrl = await getSignedUrl(s3, new PutObjectCommand({ Bucket: BUCKET, Key: receipt.imageKey, ContentType: pdf ? 'application/pdf' : 'image/jpeg' }), { expiresIn: 900 });
   return json(201, { id, uploadUrl });
 }
 
@@ -130,6 +132,7 @@ async function saveReceipt(id: string, b: any) {
     ...receipt,
     store: store.trim(),
     branch: typeof b.branch === 'string' && b.branch.trim() ? b.branch.trim() : null,
+    via: typeof b.via === 'string' && b.via.trim() ? b.via.trim() : null,
     purchasedAt,
     total,
     itemCount: b.itemCount == null || b.itemCount === '' ? null : num(b.itemCount, 'itemCount'),

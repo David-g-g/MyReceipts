@@ -56,6 +56,8 @@ export interface Receipt {
   sha256: string;
   store?: string;
   branch?: string | null;
+  /** The app an order went through when it is not the shop's own (Uber Eats): its prices are not the shelf's */
+  via?: string | null;
   /** Local time as printed, ISO without zone: 2026-12-08T14:28:12 */
   purchasedAt?: string;
   currency?: string;

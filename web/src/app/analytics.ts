@@ -48,7 +48,8 @@ export function monthlyTotals(receipts: Receipt[], months = 12, now = new Date()
 
 /**
  * Spending split by category. A discount counts against the item printed above it, and other
- * lines (bags, deposits) go to Other, so the categories add up to what was paid.
+ * lines (bags, deposits, fees) go to Other, as does a discount after them: that is an order-wide
+ * promotion, not a saving on the last item. So the categories add up to what was paid.
  */
 export function byCategory(receipts: Receipt[], products: Map<string, Product>) {
   const totals = new Map<Category, number>();
@@ -58,6 +59,7 @@ export function byCategory(receipts: Receipt[], products: Map<string, Product>) 
       let c: Category = 'Other';
       if (l.kind === 'item') c = last = (l.productId && products.get(l.productId)?.category) || 'Other';
       else if (l.kind === 'discount') c = last;
+      else last = 'Other';
       totals.set(c, (totals.get(c) ?? 0) + l.amount);
     }
   }
@@ -104,7 +106,10 @@ export interface PricePoint {
   amount: number;
 }
 
-/** Every purchase of every product, oldest first, keyed by product id */
+/**
+ * Every purchase of every product, oldest first, keyed by product id. An order through a delivery
+ * app counts as a shop of its own, so its markup never reads as the shop raising a price.
+ */
 export function priceHistory(receipts: Receipt[]): Map<string, PricePoint[]> {
   const history = new Map<string, PricePoint[]>();
   for (const r of receipts) {
@@ -113,7 +118,7 @@ export function priceHistory(receipts: Receipt[]): Map<string, PricePoint[]> {
       const perKg = !!l.weightKg;
       const price = perKg ? (l.unitPrice ?? l.amount / l.weightKg!) : (l.unitPrice ?? l.amount / (l.quantity || 1));
       const points = history.get(l.productId) ?? [];
-      points.push({ date: r.purchasedAt!, store: r.store!, receiptId: r.id, price: Math.round(price * 100) / 100, perKg, quantity: l.quantity, amount: l.amount });
+      points.push({ date: r.purchasedAt!, store: r.via ? `${r.store} via ${r.via}` : r.store!, receiptId: r.id, price: Math.round(price * 100) / 100, perKg, quantity: l.quantity, amount: l.amount });
       history.set(l.productId, points);
     }
   }

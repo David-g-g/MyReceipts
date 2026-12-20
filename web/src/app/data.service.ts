@@ -18,6 +18,7 @@ export interface LineEdit {
 export interface ReceiptEdit {
   store: string;
   branch: string;
+  via: string;
   purchasedAt: string;
   total: number;
   itemCount: number | null;
@@ -61,8 +62,8 @@ export class DataService {
   }
 
   /** Where to upload a photo, or the receipt it already became */
-  async createUpload(sha256: string): Promise<{ id: string; uploadUrl: string } | { duplicateOf: string }> {
-    const res = await this.auth.api('POST', '/api/uploads', { sha256 });
+  async createUpload(sha256: string, type: 'jpeg' | 'pdf'): Promise<{ id: string; uploadUrl: string } | { duplicateOf: string }> {
+    const res = await this.auth.api('POST', '/api/uploads', { sha256, type });
     if (!res) throw new Error('Signed out');
     if (res.status === 409) return res.json();
     if (!res.ok) throw new Error(`Upload refused (${res.status})`);
